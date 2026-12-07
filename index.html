@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OGSM ビジネス戦略 カスケードテンプレート</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Segoe UI', system-ui, sans-serif; }
+  .progress-bar { transition: width 0.4s ease; }
+  .tree-line { border-left: 2px solid #e5e7eb; margin-left: 12px; padding-left: 16px; }
+  details > summary { cursor: pointer; list-style: none; }
+  details > summary::before { content: '▶ '; font-size: 10px; color: #6b7280; }
+  details[open] > summary::before { content: '▼ '; }
+  input, textarea, select { font-family: inherit; }
+</style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-8">
+  <header class="mb-6">
+    <h1 class="text-3xl font-bold text-indigo-700">🎯 OGSM 戦略カスケードテンプレート</h1>
+    <p class="text-gray-500 mt-1">Objective / Goals / Strategies / Measures を構造的に管理</p>
+  </header>
+
+  <!-- Toolbar -->
+  <div class="flex flex-wrap gap-3 mb-6 items-center">
+    <div>
+      <label class="text-xs font-medium text-gray-500 mr-2" for="ogsmSelect">OGSMセット:</label>
+      <select id="ogsmSelect" onchange="switchOgsm()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" aria-label="OGSMセット選択"></select>
+    </div>
+    <button onclick="newOgsm()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-1.5 rounded-lg text-sm transition">＋ 新規作成</button>
+    <button onclick="deleteCurrentOgsm()" class="bg-red-100 hover:bg-red-200 text-red-600 font-semibold px-4 py-1.5 rounded-lg text-sm transition">🗑 削除</button>
+    <div class="ml-auto flex gap-2">
+      <select id="quarterSelect" onchange="render()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" aria-label="四半期選択">
+        <option value="Q1">Q1</option>
+        <option value="Q2">Q2</option>
+        <option value="Q3">Q3</option>
+        <option value="Q4">Q4</option>
+      </select>
+      <button onclick="exportMarkdown()" class="bg-green-100 hover:bg-green-200 text-green-700 font-semibold px-4 py-1.5 rounded-lg text-sm transition">📝 Markdown</button>
+    </div>
+  </div>
+
+  <!-- OGSM Tree -->
+  <div id="ogsmTree"></div>
+
+  <!-- Markdown Export Modal -->
+  <div id="mdModal" class="hidden fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+    <div class="bg-white rounded-2xl shadow-xl p-6 w-full max-w-2xl mx-4">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="font-bold text-gray-800">Markdown エクスポート</h3>
+        <button onclick="document.getElementById('mdModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-600 text-xl" aria-label="閉じる">✕</button>
+      </div>
+      <textarea id="mdOutput" readonly class="w-full h-80 border border-gray-200 rounded-lg px-3 py-2 text-xs font-mono bg-gray-50" aria-label="Markdownエクスポート"></textarea>
+      <button onclick="copyMd()" class="mt-2 bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-medium px-4 py-2 rounded-lg text-sm transition">📋 コピー</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let sets = [];
+let currentIdx = 0;
+
+const Q = () => document.getElementById('quarterSelect').value;
+
+function newId() { return Date.now() + Math.random().toString(36).slice(2); }
+
+function defaultOgsm(name) {
+  return {
+    id: newId(),
+    name: name || '新規 OGSM',
+    objective: { text: '', description: '' },
+    goals: []
+  };
+}
+
+function load() {
+  try { sets = JSON.parse(localStorage.getItem('ogsm_sets') || '[]'); } catch(e) { sets = []; }
+  if (!sets.length) sets.push(defaultOgsm('サンプル OGSM'));
+  const savedIdx = parseInt(localStorage.getItem('ogsm_current') || '0');
+  currentIdx = Math.min(savedIdx, sets.length - 1);
+}
+
+function save() {
+  localStorage.setItem('ogsm_sets', JSON.stringify(sets));
+  localStorage.setItem('ogsm_current', currentIdx.toString());
+}
+
+function current() { return sets[currentIdx]; }
+
+function newOgsm() {
+  const name = prompt('OGSMセット名:');
+  if (name === null) return;
+  sets.push(defaultOgsm(name || '新規 OGSM'));
+  currentIdx = sets.length - 1;
+  save(); renderSelect(); render();
+}
+
+function deleteCurrentOgsm() {
+  if (sets.length <= 1) { alert('最後の1件は削除できません'); return; }
+  if (!confirm('削除しますか？')) return;
+  sets.splice(currentIdx, 1);
+  currentIdx = Math.max(0, currentIdx - 1);
+  save(); renderSelect(); render();
+}
+
+function switchOgsm() {
+  currentIdx = parseInt(document.getElementById('ogsmSelect').value);
+  save(); render();
+}
+
+function renderSelect() {
+  const sel = document.getElementById('ogsmSelect');
+  sel.innerHTML = '';
+  sets.forEach((s, i) => {
+    const opt = document.createElement('option');
+    opt.value = i; opt.textContent = s.name;
+    if (i === currentIdx) opt.selected = true;
+    sel.appendChild(opt);
+  });
+}
+
+function statusClass(pct) {
+  if (pct >= 80) return 'bg-green-500';
+  if (pct >= 50) return 'bg-yellow-400';
+  return 'bg-red-500';
+}
+function statusText(pct) {
+  if (pct >= 80) return '🟢';
+  if (pct >= 50) return '🟡';
+  return '🔴';
+}
+
+function calcPct(measure, q) {
+  const cur = parseFloat(measure.progress?.[q]?.current) || 0;
+  const tgt = parseFloat(measure.target) || 1;
+  return Math.min(100, Math.round(cur / tgt * 100));
+}
+
+function render() {
+  const ogsm = current();
+  const q = Q();
+  const tree = document.getElementById('ogsmTree');
+  tree.innerHTML = '';
+
+  // Objective
+  const objCard = document.createElement('div');
+  objCard.className = 'bg-indigo-700 text-white rounded-2xl p-5 mb-4 shadow';
+  const objHeader = document.createElement('div');
+  objHeader.className = 'flex justify-between items-start gap-3';
+  const objLabel = document.createElement('p');
+  objLabel.className = 'text-xs font-bold uppercase tracking-widest opacity-70';
+  objLabel.textContent = 'Objective（目的）';
+  const objEditBtn = document.createElement('button');
+  objEditBtn.className = 'text-xs bg-white/20 hover:bg-white/30 px-3 py-1 rounded-lg transition';
+  objEditBtn.textContent = '編集';
+  objEditBtn.onclick = () => editObjective();
+  objHeader.appendChild(objLabel); objHeader.appendChild(objEditBtn);
+  const objText = document.createElement('p');
+  objText.className = 'text-xl font-bold mt-1';
+  objText.textContent = ogsm.objective.text || '（Objectiveを入力してください）';
+  const objDesc = document.createElement('p');
+  objDesc.className = 'text-sm opacity-80 mt-1';
+  objDesc.textContent = ogsm.objective.description;
+  objCard.appendChild(objHeader); objCard.appendChild(objText); objCard.appendChild(objDesc);
+
+  const addGoalBtn = document.createElement('button');
+  addGoalBtn.className = 'mt-3 text-xs bg-white/20 hover:bg-white/30 px-3 py-1 rounded-lg transition';
+  addGoalBtn.textContent = '＋ Goalを追加';
+  addGoalBtn.onclick = () => addGoal();
+  objCard.appendChild(addGoalBtn);
+  tree.appendChild(objCard);
+
+  // Goals
+  ogsm.goals.forEach((goal, gi) => {
+    const goalDiv = document.createElement('div');
+    goalDiv.className = 'tree-line mb-4';
+
+    const goalCard = document.createElement('div');
+    goalCard.className = 'bg-blue-50 border border-blue-200 rounded-xl p-4 mb-2';
+    const gRow = document.createElement('div');
+    gRow.className = 'flex justify-between items-start';
+    const gLabel = document.createElement('p');
+    gLabel.className = 'text-xs font-bold text-blue-500 uppercase tracking-widest';
+    gLabel.textContent = 'Goal ' + (gi + 1);
+    const gBtns = document.createElement('div');
+    gBtns.className = 'flex gap-1';
+    ['編集','削除','+ Strategy'].forEach((t, bi) => {
+      const b = document.createElement('button');
+      b.className = 'text-xs px-2 py-0.5 rounded transition ' + (bi===1 ? 'bg-red-100 hover:bg-red-200 text-red-500' : bi===2 ? 'bg-blue-100 hover:bg-blue-200 text-blue-700' : 'bg-gray-100 hover:bg-gray-200 text-gray-600');
+      b.textContent = t;
+      if (bi===0) b.onclick = () => editGoal(gi);
+      if (bi===1) b.onclick = () => deleteGoal(gi);
+      if (bi===2) b.onclick = () => addStrategy(gi);
+      gBtns.appendChild(b);
+    });
+    gRow.appendChild(gLabel); gRow.appendChild(gBtns);
+    const gText = document.createElement('p');
+    gText.className = 'font-semibold text-gray-800 mt-1';
+    gText.textContent = goal.text || '（Goalを入力してください）';
+    if (goal.description) {
+      const gDesc = document.createElement('p');
+      gDesc.className = 'text-xs text-gray-400 mt-0.5';
+      gDesc.textContent = goal.description;
+      goalCard.appendChild(gRow); goalCard.appendChild(gText); goalCard.appendChild(gDesc);
+    } else {
+      goalCard.appendChild(gRow); goalCard.appendChild(gText);
+    }
+    goalDiv.appendChild(goalCard);
+
+    // Strategies
+    goal.strategies.forEach((strat, si) => {
+      const stratDiv = document.createElement('div');
+      stratDiv.className = 'tree-line mb-2';
+
+      const stratCard = document.createElement('div');
+      stratCard.className = 'bg-purple-50 border border-purple-200 rounded-xl p-3 mb-1';
+      const sRow = document.createElement('div');
+      sRow.className = 'flex justify-between items-start';
+      const sLabel = document.createElement('p');
+      sLabel.className = 'text-xs font-bold text-purple-500 uppercase tracking-widest';
+      sLabel.textContent = 'Strategy ' + (gi+1) + '.' + (si+1);
+      const sBtns = document.createElement('div');
+      sBtns.className = 'flex gap-1';
+      ['編集','削除','+ Measure'].forEach((t, bi) => {
+        const b = document.createElement('button');
+        b.className = 'text-xs px-2 py-0.5 rounded transition ' + (bi===1 ? 'bg-red-100 hover:bg-red-200 text-red-500' : bi===2 ? 'bg-purple-100 hover:bg-purple-200 text-purple-700' : 'bg-gray-100 hover:bg-gray-200 text-gray-600');
+        b.textContent = t;
+        if (bi===0) b.onclick = () => editStrategy(gi, si);
+        if (bi===1) b.onclick = () => deleteStrategy(gi, si);
+        if (bi===2) b.onclick = () => addMeasure(gi, si);
+        sBtns.appendChild(b);
+      });
+      sRow.appendChild(sLabel); sRow.appendChild(sBtns);
+      const sText = document.createElement('p');
+      sText.className = 'text-sm font-medium text-gray-700 mt-0.5';
+      sText.textContent = strat.text || '（Strategyを入力）';
+      stratCard.appendChild(sRow); stratCard.appendChild(sText);
+      stratDiv.appendChild(stratCard);
+
+      // Measures
+      strat.measures.forEach((m, mi) => {
+        const pct = calcPct(m, q);
+        const mDiv = document.createElement('div');
+        mDiv.className = 'tree-line mb-1';
+        const mCard = document.createElement('div');
+        mCard.className = 'bg-white border border-gray-200 rounded-lg p-3';
+
+        const mRow = document.createElement('div');
+        mRow.className = 'flex justify-between items-start';
+        const mLabel = document.createElement('p');
+        mLabel.className = 'text-xs font-bold text-gray-400';
+        mLabel.textContent = 'Measure ' + (gi+1) + '.' + (si+1) + '.' + (mi+1);
+        const mBtns = document.createElement('div');
+        mBtns.className = 'flex gap-1';
+        ['編集','削除'].forEach((t, bi) => {
+          const b = document.createElement('button');
+          b.className = 'text-xs px-2 py-0.5 rounded transition ' + (bi===1 ? 'bg-red-100 hover:bg-red-200 text-red-500' : 'bg-gray-100 hover:bg-gray-200 text-gray-600');
+          b.textContent = t;
+          if (bi===0) b.onclick = () => editMeasure(gi, si, mi);
+          if (bi===1) b.onclick = () => deleteMeasure(gi, si, mi);
+          mBtns.appendChild(b);
+        });
+        mRow.appendChild(mLabel); mRow.appendChild(mBtns);
+
+        const mText = document.createElement('p');
+        mText.className = 'text-sm font-medium text-gray-700';
+        mText.textContent = m.text || '（Measureを入力）';
+
+        const mProgress = document.createElement('div');
+        mProgress.className = 'mt-2 flex items-center gap-3';
+        const progressWrap = document.createElement('div');
+        progressWrap.className = 'flex-1 bg-gray-100 rounded-full h-2';
+        const progressBar = document.createElement('div');
+        progressBar.className = 'h-2 rounded-full progress-bar ' + statusClass(pct);
+        progressBar.style.width = pct + '%';
+        progressWrap.appendChild(progressBar);
+        const pctText = document.createElement('span');
+        pctText.className = 'text-xs font-bold text-gray-600 w-10 text-right';
+        pctText.textContent = statusText(pct) + ' ' + pct + '%';
+        const curText = document.createElement('span');
+        curText.className = 'text-xs text-gray-400';
+        const cur = m.progress?.[q]?.current || 0;
+        curText.textContent = cur + ' / ' + (m.target || 0) + ' ' + (m.unit || '');
+
+        mProgress.appendChild(progressWrap); mProgress.appendChild(pctText); mProgress.appendChild(curText);
+
+        mCard.appendChild(mRow); mCard.appendChild(mText); mCard.appendChild(mProgress);
+        mDiv.appendChild(mCard);
+        stratDiv.appendChild(mDiv);
+      });
+
+      goalDiv.appendChild(stratDiv);
+    });
+    tree.appendChild(goalDiv);
+  });
+}
+
+// --- Edit Dialogs ---
+function editObjective() {
+  const o = current().objective;
+  const text = prompt('Objective（目的）:', o.text || '');
+  if (text === null) return;
+  const desc = prompt('説明（任意）:', o.description || '');
+  current().objective = { text, description: desc || '' };
+  save(); render();
+}
+
+function addGoal() {
+  const text = prompt('Goal（目標）:');
+  if (!text) return;
+  const desc = prompt('説明（任意）:') || '';
+  current().goals.push({ id: newId(), text, description: desc, strategies: [] });
+  save(); render();
+}
+function editGoal(gi) {
+  const g = current().goals[gi];
+  const text = prompt('Goal:', g.text);
+  if (text === null) return;
+  const desc = prompt('説明:', g.description || '') || '';
+  g.text = text; g.description = desc;
+  save(); render();
+}
+function deleteGoal(gi) {
+  if (!confirm('Goal ' + (gi+1) + ' を削除しますか？（配下のStrategyも削除されます）')) return;
+  current().goals.splice(gi, 1); save(); render();
+}
+
+function addStrategy(gi) {
+  const text = prompt('Strategy（戦略）:');
+  if (!text) return;
+  const desc = prompt('説明（任意）:') || '';
+  current().goals[gi].strategies.push({ id: newId(), text, description: desc, measures: [] });
+  save(); render();
+}
+function editStrategy(gi, si) {
+  const s = current().goals[gi].strategies[si];
+  const text = prompt('Strategy:', s.text);
+  if (text === null) return;
+  s.text = text; save(); render();
+}
+function deleteStrategy(gi, si) {
+  if (!confirm('Strategy を削除しますか？')) return;
+  current().goals[gi].strategies.splice(si, 1); save(); render();
+}
+
+function addMeasure(gi, si) {
+  const text = prompt('Measure（指標）:');
+  if (!text) return;
+  const target = prompt('目標値:') || '0';
+  const unit = prompt('単位（例: %, 件, 万円）:') || '';
+  current().goals[gi].strategies[si].measures.push({
+    id: newId(), text, target: parseFloat(target) || 0, unit,
+    progress: {}
+  });
+  save(); render();
+}
+function editMeasure(gi, si, mi) {
+  const m = current().goals[gi].strategies[si].measures[mi];
+  const q = Q();
+  const curVal = m.progress?.[q]?.current || 0;
+  const newCur = prompt(`${q} 現在値 (目標: ${m.target} ${m.unit}):`, curVal);
+  if (newCur === null) return;
+  if (!m.progress) m.progress = {};
+  m.progress[q] = { current: parseFloat(newCur) || 0 };
+  save(); render();
+}
+function deleteMeasure(gi, si, mi) {
+  if (!confirm('Measure を削除しますか？')) return;
+  current().goals[gi].strategies[si].measures.splice(mi, 1); save(); render();
+}
+
+function exportMarkdown() {
+  const ogsm = current(); const q = Q();
+  const lines = ['# OGSM: ' + ogsm.name, '', '**期間:** ' + q, '', '---', '', '## 🎯 Objective', '', ogsm.objective.text || '（未設定）', ''];
+  if (ogsm.objective.description) lines.push('> ' + ogsm.objective.description, '');
+  ogsm.goals.forEach((g, gi) => {
+    lines.push('### Goal ' + (gi+1) + ': ' + (g.text || ''));
+    if (g.description) lines.push('> ' + g.description);
+    lines.push('');
+    g.strategies.forEach((s, si) => {
+      lines.push('#### Strategy ' + (gi+1) + '.' + (si+1) + ': ' + (s.text || ''));
+      lines.push('');
+      s.measures.forEach((m, mi) => {
+        const pct = calcPct(m, q);
+        const cur = m.progress?.[q]?.current || 0;
+        lines.push('- **Measure ' + (gi+1) + '.' + (si+1) + '.' + (mi+1) + '**: ' + m.text);
+        lines.push('  - 目標: ' + m.target + ' ' + m.unit + ' / 現在: ' + cur + ' / 進捗: ' + pct + '%  ' + (pct>=80?'🟢':pct>=50?'🟡':'🔴'));
+      });
+      lines.push('');
+    });
+  });
+  document.getElementById('mdOutput').value = lines.join('\n');
+  document.getElementById('mdModal').classList.remove('hidden');
+}
+
+function copyMd() {
+  const ta = document.getElementById('mdOutput');
+  ta.select(); document.execCommand('copy'); alert('コピーしました！');
+}
+
+load(); renderSelect(); render();
+</script>
+</body>
+</html>
